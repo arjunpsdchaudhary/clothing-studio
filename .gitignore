@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+coverage/
+.turbo/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Operating system and editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Temporary files
+*.tmp
+*.swp
+
+# Local one-off project scaffolding scripts (not part of the application)
+/create_project_files.py
+/fix1.py
+/fix_contract_correctness.py
+/fix_design_types.py
+/fix_uv_test.py
+/setup_design_types.py
+/update_3d_architecture.py
+/update_design_contract.py
