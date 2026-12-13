@@ -93,8 +93,11 @@ export {
 
 export {
   getPrintableRectMm,
+  placeObjectByRotatedBoundsMm,
   resolveDropPositionMm,
-  type PlacementMm
+  type PlaceableObjectMm,
+  type PlacementMm,
+  type RotatedPlacementResult
 } from "./workflow/placement";
 
 export {

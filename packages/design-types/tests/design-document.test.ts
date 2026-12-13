@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DesignDocumentSchema } from "../src";
+import {
+  DESIGN_DOCUMENT_SCHEMA_VERSION,
+  DesignDocumentSchema
+} from "../src";
 
 const imageAsset = {
   id: "image-001",
@@ -25,7 +28,7 @@ const imageObject = {
 };
 
 const validDocument = {
-  schemaVersion: 1 as const,
+  schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION,
   id: "design-001",
   metadata: {
     name: "My T-shirt",

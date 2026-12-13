@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DESIGN_DOCUMENT_SCHEMA_VERSION,
   DesignDocumentSchema,
   GarmentTemplateSchema,
   validateDesignAgainstGarment,
@@ -42,7 +43,7 @@ const template = GarmentTemplateSchema.parse({
 
 function makeDocument(overrides: Record<string, unknown> = {}) {
   return DesignDocumentSchema.parse({
-    schemaVersion: 1,
+    schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION,
     id: "design-1",
     metadata: {
       name: "Test design",

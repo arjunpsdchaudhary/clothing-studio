@@ -13,7 +13,7 @@ import type {
   ObjectUpdatePatch
 } from "@clothing-studio/canvas-core";
 import { createDesignObjectId } from "../text/createDesignObjectId";
-import { resolveDropPositionMm } from "./placement";
+import { placeObjectByRotatedBoundsMm, resolveDropPositionMm } from "./placement";
 
 export type WorkflowActionResult =
   | { readonly ok: true }
@@ -622,7 +622,10 @@ export function insertLibraryObject(
     locked: false
   };
 
-  const placement = resolveDropPositionMm(
+  // Start from the centre of the printable rect, then move so the object's
+  // *rotated* bounding box is inside it. Rotation is preserved; only position
+  // changes.
+  const centred = resolveDropPositionMm(
     {
       xMm: printArea.widthMm / 2,
       yMm: printArea.heightMm / 2
@@ -630,6 +633,30 @@ export function insertLibraryObject(
     positioned,
     printArea
   );
+
+  const placement = placeObjectByRotatedBoundsMm(
+    { ...positioned, xMm: centred.xMm, yMm: centred.yMm },
+    printArea
+  );
+
+  if (!placement.ok) {
+    // The rotated footprint cannot fit without resizing, and resizing would
+    // change the saved design. Report it instead of clamping and pretending.
+    return {
+      ok: false,
+      error: {
+        // Placement, not document validation, refused this insert: the rotated
+        // footprint cannot fit the printable area without resizing.
+        code: "invalid_command",
+        message:
+          `This element is ${Math.round(placement.requiredWidthMm)} × ` +
+          `${Math.round(placement.requiredHeightMm)} mm once rotated, but the ` +
+          `printable area is ${Math.round(placement.availableWidthMm)} × ` +
+          `${Math.round(placement.availableHeightMm)} mm. It was not inserted ` +
+          `because it cannot fit without being resized.`
+      }
+    };
+  }
 
   const candidate: DesignObject = {
     ...positioned,

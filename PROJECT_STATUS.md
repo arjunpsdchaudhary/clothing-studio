@@ -21,12 +21,18 @@ Two additive engine changes were required by the new UI, both covered by tests:
 - `rename_document` and an optional `name` field on design objects — real,
   undoable renames instead of local-only labels.
 
-The `name` field is an intentional additive change inside schema version 1; the
-compatibility consequences are recorded in `DECISIONS.md` (D-015).
+DesignDocument schema version is now **2**. The optional object `name` shipped
+with a real version bump plus a deterministic `1 -> 2` migration, so existing
+v1 documents migrate forward on load instead of being rejected. Rationale and
+guarantees are recorded in `DECISIONS.md` (D-015).
 
 CI now exists (`.github/workflows/verify.yml`) and runs install, typecheck,
 tests and build serially. Typecheck and tests resolve workspace packages from
 source rather than built output, so both pass on a clean checkout.
+
+The playground dev/preview servers enforce a host allowlist
+(`.e2b.app` plus `PLAYGROUND_ALLOWED_HOSTS`) rather than accepting every host,
+so Arena previews keep working without disabling host-header protection.
 
 Rewind to the previous behaviour is a normal undo; no history or schema
 architecture was rewritten. Persistence, uploads, export, freehand drawing and

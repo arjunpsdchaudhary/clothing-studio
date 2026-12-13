@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DESIGN_DOCUMENT_SCHEMA_VERSION,
   DesignDocumentSchema,
   GarmentTemplateSchema,
   type DesignDocument
@@ -12,7 +13,7 @@ import {
 
 function createDocument(): DesignDocument {
   return DesignDocumentSchema.parse({
-    schemaVersion: 1,
+    schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION,
     id: "doc-batch-apply",
     metadata: {
       name: "Batch apply",
@@ -598,5 +599,30 @@ describe("rename_document — history and isolation", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe("engine_disposed");
+  });
+});
+
+describe("initial document versioning", () => {
+  it("loads a v1 document by migrating it to the current version", () => {
+    const legacyV1 = { ...createDocument(), schemaVersion: 1 };
+    const engine = createEditorEngine(legacyV1);
+
+    expect(engine.getDocument().schemaVersion).toBe(DESIGN_DOCUMENT_SCHEMA_VERSION);
+    expect(engine.getDocument().id).toBe("doc-batch-apply");
+    // Object payloads survive the migration untouched.
+    expect(getObjects(engine).map((object) => object.id)).toEqual(["a", "b"]);
+  });
+
+  it("still rejects documents newer than the supported version", () => {
+    expect(() =>
+      createEditorEngine({
+        ...createDocument(),
+        schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION + 1
+      })
+    ).toThrow();
+  });
+
+  it("still rejects malformed documents", () => {
+    expect(() => createEditorEngine({ not: "a document" })).toThrow();
   });
 });

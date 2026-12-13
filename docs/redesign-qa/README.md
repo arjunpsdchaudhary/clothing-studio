@@ -31,6 +31,8 @@ tooling.
 | `d-library.png` | Library, session-only note |
 | `d-library-filled.png` | A customized ellipse saved to the session library |
 | `d-library-inserted.png` | The saved ellipse reinserted: same fill/stroke/size, new ID, top-most |
+| `r-library-saved.png` | Library entry saved from the artboard |
+| `r-rotated-insert.png` | Reinserted element rotated to 40°, still inside the safe zone |
 | `d-draw.png` | Draw, planned-feature panel |
 | `d-layers.png` | Layers tab, stacking order + reorder footer |
 | `d-text-selected.png` | Typography inspector for a text object |
@@ -70,3 +72,10 @@ tooling.
    resolved workspace packages through built `dist` output, so CI could not run
    them before a build. Type resolution now uses `paths` to package sources and
    Vitest aliases them to source entry points.
+8. **`allowedHosts: true` disabled host-header protection** — replaced with an
+   explicit allowlist (`.e2b.app` plus an opt-in env list). Verified that Arena
+   preview hosts return 200 while unrelated hosts return 403.
+9. **Rotated objects were placed using unrotated width/height** — library
+   inserts now clamp on the rotated bounding box from the canonical
+   `getObjectBoundingBoxMm` helper, and refuse with a clear message when the
+   rotated footprint cannot fit without resizing.

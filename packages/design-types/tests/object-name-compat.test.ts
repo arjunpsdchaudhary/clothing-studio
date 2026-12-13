@@ -2,21 +2,26 @@ import { describe, expect, it } from "vitest";
 import {
   DESIGN_DOCUMENT_SCHEMA_VERSION,
   DesignDocumentSchema,
+  SUPPORTED_DESIGN_DOCUMENT_SCHEMA_VERSIONS,
   migrateDesignDocument
 } from "../src";
 
 /**
- * Compatibility contract for the additive optional `name` field on design
- * objects (see DECISIONS.md D-015).
+ * Compatibility contract for the optional `name` field on design objects
+ * (see DECISIONS.md D-015).
  *
- * `name` was added inside schema version 1 without bumping the version because
- * it is a purely optional, additive property. These tests pin the exact
- * consequences of that decision so a future change cannot silently break them.
+ * The field arrived with schema **version 2**, not as a silent extension of v1:
+ * object schemas are strict, so a v1 reader would reject a document carrying
+ * `name`. These tests pin the versioned contract — how v1 documents survive,
+ * what the migration guarantees, and why the bump was required.
  */
 
-function makeDocument(objectOverrides: Record<string, unknown> = {}) {
+function makeDocument(
+  objectOverrides: Record<string, unknown> = {},
+  schemaVersion: number = DESIGN_DOCUMENT_SCHEMA_VERSION
+) {
   return {
-    schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION,
+    schemaVersion,
     id: "design-compat",
     metadata: {
       name: "Compat Tee",
@@ -53,12 +58,13 @@ function makeDocument(objectOverrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("additive name field — backward compatibility", () => {
-  it("keeps schema version 1: the field did not change the version", () => {
-    expect(DESIGN_DOCUMENT_SCHEMA_VERSION).toBe(1);
+describe("versioned contract for the optional name field", () => {
+  it("declares version 2 as the current schema version", () => {
+    expect(DESIGN_DOCUMENT_SCHEMA_VERSION).toBe(2);
+    expect(SUPPORTED_DESIGN_DOCUMENT_SCHEMA_VERSIONS).toEqual([1, 2]);
   });
 
-  it("parses a pre-existing version 1 document that has no name", () => {
+  it("parses a current-version document that has no name", () => {
     const parsed = DesignDocumentSchema.safeParse(makeDocument());
 
     expect(parsed.success).toBe(true);
@@ -70,7 +76,7 @@ describe("additive name field — backward compatibility", () => {
     expect(object?.name).toBeUndefined();
   });
 
-  it("accepts a version 1 document that includes the name", () => {
+  it("accepts a current-version document that includes the name", () => {
     const parsed = DesignDocumentSchema.safeParse(makeDocument({ name: "Badge" }));
 
     expect(parsed.success).toBe(true);
@@ -78,14 +84,68 @@ describe("additive name field — backward compatibility", () => {
     expect(parsed.data.views[0]?.objects[0]?.name).toBe("Badge");
   });
 
-  it("migrates an older name-less document as already current", () => {
+  it("reports a current-version document as current without migrating", () => {
     const result = migrateDesignDocument(makeDocument());
 
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.status).toBe("current");
     expect(result.migrated).toBe(false);
-    expect(result.fromVersion).toBe(1);
+    expect(result.fromVersion).toBe(2);
+  });
+
+  it("migrates a name-less v1 document forward to v2 deterministically", () => {
+    const legacy = makeDocument({}, 1);
+
+    const first = migrateDesignDocument(legacy);
+    const second = migrateDesignDocument(legacy);
+
+    expect(first.success).toBe(true);
+    if (!first.success) return;
+    expect(first.status).toBe("migrated");
+    expect(first.fromVersion).toBe(1);
+    expect(first.toVersion).toBe(2);
+    expect(first.document.schemaVersion).toBe(2);
+    // Optional field stays absent; migration never invents data.
+    expect(first.document.views[0]?.objects[0]?.name).toBeUndefined();
+
+    // Deterministic: same input, same output, and the input is not mutated.
+    expect(second).toEqual(first);
+    expect(legacy.schemaVersion).toBe(1);
+
+    // Migrating an already-migrated document is a no-op.
+    const again = migrateDesignDocument(first.document);
+    expect(again.success).toBe(true);
+    if (!again.success) return;
+    expect(again.document).toEqual(first.document);
+  });
+
+  it("preserves object payloads exactly across the v1 -> v2 migration", () => {
+    const legacy = makeDocument({ fill: "#123456", rotationDegrees: 33 }, 1);
+    const result = migrateDesignDocument(legacy);
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+
+    const before = legacy.views[0]?.objects[0];
+    const after = result.document.views[0]?.objects[0];
+
+    expect(after?.id).toBe(before?.id);
+    expect(after?.type).toBe(before?.type);
+    expect(after?.xMm).toBe(before?.xMm);
+    expect(after?.rotationDegrees).toBe(33);
+    // Only the version key changed.
+    expect({ ...legacy, schemaVersion: 2 }).toEqual(result.document);
+  });
+
+  it("keeps a name that a v1 document already carried", () => {
+    // Documents written by the interim build before the version bump existed.
+    const interim = makeDocument({ name: "Legacy Badge" }, 1);
+    const result = migrateDesignDocument(interim);
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.document.views[0]?.objects[0]?.name).toBe("Legacy Badge");
   });
 
   it("round-trips through JSON without losing or inventing a name", () => {
@@ -140,6 +200,19 @@ describe("additive name field — forward incompatibility is explicit", () => {
    * than a surprise: a schema version bump is required before an older reader
    * could be expected to accept a newer document.
    */
+  it("is why version 2 exists: a v1 document is not a valid v1 document once it has a name", () => {
+    // The document schema is strict about the *current* version, and a reader
+    // pinned to v1 (`schemaVersion: 1` literal) rejects `name`. The bump is what
+    // makes that failure explicit and migratable instead of silent.
+    const legacyWithName = makeDocument({ name: "Badge" }, 1);
+    const result = migrateDesignDocument(legacyWithName);
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.document.schemaVersion).toBe(2);
+    expect(result.document.views[0]?.objects[0]?.name).toBe("Badge");
+  });
+
   it("rejects documents containing unknown object properties", () => {
     const parsed = DesignDocumentSchema.safeParse(
       makeDocument({ futureProperty: "value" })
