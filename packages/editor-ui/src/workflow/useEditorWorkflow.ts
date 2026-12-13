@@ -4,7 +4,7 @@ import type {
   EditorEngine,
   ObjectUpdatePatch
 } from "@clothing-studio/canvas-core";
-import type { PrintArea } from "@clothing-studio/design-types";
+import type { DesignObject, PrintArea } from "@clothing-studio/design-types";
 import { createDesignObjectId } from "../text/createDesignObjectId";
 import {
   computeAlignmentUpdates,
@@ -16,6 +16,7 @@ import {
   removeObjects,
   resolveTargetPrintArea,
   updateObjects,
+  insertLibraryObject as insertLibraryObjectAction,
   type AlignmentMode
 } from "./objectActions";
 import { SHAPE_PRESETS, createShapeObject } from "./createShapeObject";
@@ -398,6 +399,41 @@ export function useEditorWorkflow({
   );
 
   /**
+   * Inserts a copy of a saved library element. The saved object is preserved
+   * property-for-property except for the parts that must be unique or placed:
+   * a fresh ID, a top-most z-index and a position inside the target print area.
+   */
+  const insertLibraryObject = useCallback(
+    (saved: DesignObject): boolean => {
+      const printArea = resolveTargetPrintArea(engine, template);
+
+      if (!printArea) {
+        report({
+          code: "invalid_command",
+          message: "The active garment view has no print area to place artwork in."
+        });
+        return false;
+      }
+
+      const result = insertLibraryObjectAction(
+        engine,
+        engine.getDocument(),
+        saved,
+        printArea,
+        { createId }
+      );
+
+      if (!result.ok) {
+        report(result.error);
+        return false;
+      }
+
+      return true;
+    },
+    [createId, engine, report, template]
+  );
+
+  /**
    * Renames a layer. An empty name clears the explicit label so the row falls
    * back to its derived name (`Rectangle`, text content, ...).
    */
@@ -438,7 +474,8 @@ export function useEditorWorkflow({
     selectObject,
     toggleObjectVisibility,
     toggleObjectLock,
-    renameObject
+    renameObject,
+    insertLibraryObject
   };
 }
 

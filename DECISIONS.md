@@ -278,3 +278,44 @@ Reasoning:
   transform system.
 - Claiming screen-reader accessibility from ARIA labels alone would be
   incorrect.
+
+## D-015 — Optional object `name` is an additive change within schema version 1
+
+Status: ACCEPTED
+
+Decision:
+
+Add an optional `name` string (trimmed, 1–80 characters) to every design
+object **without** bumping `DESIGN_DOCUMENT_SCHEMA_VERSION` from 1.
+
+Reasoning:
+
+- The property is purely optional and carries no geometry, rendering or
+  validation semantics. An object without a name behaves exactly as before,
+  and the editor derives a display label (`Rectangle`, text content, …).
+- All existing version 1 documents remain valid without a migration step, so
+  `DESIGN_DOCUMENT_MIGRATIONS` stays empty and no stored design is rewritten.
+- Consumers that do not understand the field can ignore it without any loss of
+  meaning. Nothing in the document's validity depends on it.
+- Requiring a version bump for every optional presentational property would
+  make the version number meaningless and force migrations that only copy
+  keys around.
+
+Consequences (accepted):
+
+- Object schemas are `.strict()`, so an **older** reader rejects a document
+  that contains `name` with `Unrecognized key`. The change is therefore
+  backward-compatible but **not forward-compatible**. Strictness is the
+  intended contract — silently dropping unknown keys would hide typos and
+  real additive changes — so the failure is explicit rather than silent.
+- No version bump is taken *now*. The forward-incompatibility is scheduled:
+  the first change that must be readable by older code is the point at which
+  a schema version bump and a migration step become mandatory. Until then the
+  project has never shipped persistence, so no previously written document
+  can encounter a newer one.
+- Anything that changes required fields, coordinate meaning, or validity rules
+  still requires a version bump and an explicit migration step.
+
+Test coverage: `packages/design-types/tests/object-name-compat.test.ts` pins
+name-less parsing, JSON round-tripping, validation limits, and the explicit
+strict-mode rejection of unknown keys.

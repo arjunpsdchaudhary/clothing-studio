@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DesignDocumentSchema, type DesignDocument } from "@clothing-studio/design-types";
+import {
+  DesignDocumentSchema,
+  GarmentTemplateSchema,
+  type DesignDocument
+} from "@clothing-studio/design-types";
 import {
   applyCommandToDocument,
   createEditorEngine,
@@ -49,6 +53,44 @@ function createDocument(): DesignDocument {
       }
     ]
   });
+}
+
+/**
+ * Garment template matching `createDocument`. Cross-reference validation (print
+ * areas, views) only runs when the engine knows the template, so tests that
+ * assert `unknown_print_area` / `view_not_found` must use this.
+ */
+const template = GarmentTemplateSchema.parse({
+  id: "tee",
+  version: "1.0.0",
+  name: "Tee",
+  preview3d: {
+    model: { kind: "storage", key: "models/tee.glb" },
+    format: "glb"
+  },
+  views: [
+    {
+      id: "front",
+      name: "Front",
+      widthMm: 300,
+      heightMm: 400,
+      printAreas: [
+        {
+          id: "chest",
+          name: "Chest",
+          xMm: 50,
+          yMm: 60,
+          widthMm: 200,
+          heightMm: 250,
+          safeZoneMm: { top: 10, right: 10, bottom: 10, left: 10 }
+        }
+      ]
+    }
+  ]
+});
+
+function createTempletedEngine(): EditorEngine {
+  return createEditorEngine(createDocument(), { garmentTemplate: template });
 }
 
 function getObjects(engine: EditorEngine) {
@@ -292,5 +334,269 @@ describe("rename_document", () => {
     expect(engine.dispatch({ type: "rename_document", name: "" }).ok).toBe(false);
     expect(engine.dispatch({ type: "rename_document", name: "   " }).ok).toBe(false);
     expect(engine.getDocument().metadata.name).toBe("Batch apply");
+  });
+});
+
+describe("batch_apply_operations — atomicity and history guarantees", () => {
+  it("rejects a duplicate object ID within the batch without partial mutation", () => {
+    const engine = createEditorEngine(createDocument());
+    const before = structuredClone(engine.getDocument());
+
+    const result = engine.dispatch({
+      type: "batch_apply_operations",
+      operations: [
+        { type: "remove_object", objectId: "a" },
+        {
+          type: "add_object",
+          viewId: "front",
+          object: {
+            id: "b",
+            type: "shape",
+            printAreaId: "chest",
+            shape: "rectangle",
+            xMm: 0,
+            yMm: 0,
+            widthMm: 10,
+            heightMm: 10,
+            fill: "#333333",
+            strokeWidthMm: 0,
+            zIndex: 4
+          }
+        }
+      ]
+    });
+
+    expect(result.ok).toBe(false);
+    // Whole document unchanged: the earlier remove was rolled back with the batch.
+    expect(engine.getDocument()).toEqual(before);
+    expect(engine.getHistoryState().undoCount).toBe(0);
+  });
+
+  it("rejects a duplicate ID created by two adds in the same batch", () => {
+    const engine = createEditorEngine(createDocument());
+    const duplicateAdd = {
+      type: "add_object" as const,
+      viewId: "front",
+      object: {
+        id: "same-id",
+        type: "shape" as const,
+        printAreaId: "chest",
+        shape: "rectangle" as const,
+        xMm: 0,
+        yMm: 0,
+        widthMm: 10,
+        heightMm: 10,
+        fill: "#333333",
+        strokeWidthMm: 0,
+        zIndex: 4
+      }
+    };
+
+    const result = engine.dispatch({
+      type: "batch_apply_operations",
+      operations: [duplicateAdd, duplicateAdd]
+    });
+
+    expect(result.ok).toBe(false);
+    expect(getObjects(engine)).toHaveLength(2);
+    expect(engine.getHistoryState().undoCount).toBe(0);
+  });
+
+  it("rejects an unknown print area reference", () => {
+    const engine = createTempletedEngine();
+
+    const result = engine.dispatch({
+      type: "batch_apply_operations",
+      operations: [
+        {
+          type: "add_object",
+          viewId: "front",
+          object: {
+            id: "orphan",
+            type: "shape",
+            printAreaId: "does-not-exist",
+            shape: "rectangle",
+            xMm: 0,
+            yMm: 0,
+            widthMm: 10,
+            heightMm: 10,
+            fill: "#333333",
+            strokeWidthMm: 0,
+            zIndex: 4
+          }
+        }
+      ]
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    // The engine surfaces template violations as `garment_validation_failed`
+    // and carries the specific `unknown_print_area` issue in `issues`.
+    expect(result.error.code).toBe("garment_validation_failed");
+    expect(
+      result.error.issues?.some((issue) => issue.code === "unknown_print_area")
+    ).toBe(true);
+    expect(getObjects(engine)).toHaveLength(2);
+  });
+
+  it("rejects an unknown view id", () => {
+    const engine = createTempletedEngine();
+
+    const result = engine.dispatch({
+      type: "batch_apply_operations",
+      operations: [
+        { type: "add_object", viewId: "nope", object: {
+          id: "x",
+          type: "shape",
+          printAreaId: "chest",
+          shape: "rectangle",
+          xMm: 0,
+          yMm: 0,
+          widthMm: 10,
+          heightMm: 10,
+          fill: "#333333",
+          strokeWidthMm: 0,
+          zIndex: 4
+        } }
+      ]
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("view_not_found");
+  });
+
+  it("records exactly one history entry and supports redo", () => {
+    const engine = createEditorEngine(createDocument());
+
+    expect(
+      engine.dispatch({
+        type: "batch_apply_operations",
+        operations: [
+          { type: "remove_object", objectId: "a" },
+          { type: "remove_object", objectId: "b" }
+        ]
+      }).ok
+    ).toBe(true);
+
+    const afterBatch = engine.getHistoryState();
+    expect(afterBatch.undoCount).toBe(1);
+    expect(afterBatch.redoCount).toBe(0);
+
+    expect(engine.undo().ok).toBe(true);
+    expect(engine.getHistoryState().undoCount).toBe(0);
+    expect(engine.getHistoryState().redoCount).toBe(1);
+
+    expect(engine.redo().ok).toBe(true);
+    expect(getObjects(engine)).toHaveLength(0);
+    expect(engine.getHistoryState().undoCount).toBe(1);
+  });
+
+  it("rejects an entire batch that mixes a valid unlink with a locked removal", () => {
+    const engine = createEditorEngine(createDocument());
+    engine.dispatch({ type: "update_object", objectId: "b", patch: { locked: true } });
+    const before = structuredClone(engine.getDocument());
+    const undoBefore = engine.getHistoryState().undoCount;
+
+    const result = engine.dispatch({
+      type: "batch_apply_operations",
+      operations: [
+        { type: "move_object", objectId: "a", xMm: 99, yMm: 99 },
+        { type: "remove_object", objectId: "b" }
+      ]
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("object_locked");
+    expect(engine.getDocument()).toEqual(before);
+    expect(engine.getHistoryState().undoCount).toBe(undoBefore);
+  });
+
+  it("rejects an empty operations array at the engine boundary", () => {
+    const engine = createEditorEngine(createDocument());
+    expect(
+      engine.dispatch({ type: "batch_apply_operations", operations: [] }).ok
+    ).toBe(false);
+    expect(engine.getHistoryState().undoCount).toBe(0);
+  });
+
+  it("leaves the existing single-object commands unchanged", () => {
+    const engine = createEditorEngine(createDocument());
+
+    // move_object still behaves as a standalone, undoable command.
+    expect(
+      engine.dispatch({ type: "move_object", objectId: "a", xMm: 40, yMm: 40 }).ok
+    ).toBe(true);
+    expect(getObjects(engine).find((o) => o.id === "a")?.xMm).toBe(40);
+    expect(engine.getHistoryState().undoCount).toBe(1);
+
+    // update_object still refuses locked objects with the same error code.
+    engine.dispatch({ type: "update_object", objectId: "b", patch: { locked: true } });
+    const result = engine.dispatch({
+      type: "update_object",
+      objectId: "b",
+      patch: { opacity: 0.5 }
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("object_locked");
+  });
+});
+
+describe("rename_document — history and isolation", () => {
+  it("does not disturb object data or selection", () => {
+    const engine = createEditorEngine(createDocument());
+    engine.selectObjects(["a"]);
+    const objectsBefore = structuredClone(getObjects(engine));
+
+    expect(engine.dispatch({ type: "rename_document", name: "Renamed" }).ok).toBe(true);
+
+    expect(getObjects(engine)).toEqual(objectsBefore);
+    expect(engine.getSelection()).toEqual(["a"]);
+  });
+
+  it("coalesces correctly through undo/redo cycles", () => {
+    const engine = createEditorEngine(createDocument());
+
+    engine.dispatch({ type: "rename_document", name: "One" });
+    engine.dispatch({ type: "rename_document", name: "Two" });
+    expect(engine.getHistoryState().undoCount).toBe(2);
+
+    engine.undo();
+    expect(engine.getDocument().metadata.name).toBe("One");
+    engine.undo();
+    expect(engine.getDocument().metadata.name).toBe("Batch apply");
+    engine.redo();
+    expect(engine.getDocument().metadata.name).toBe("One");
+    engine.redo();
+    expect(engine.getDocument().metadata.name).toBe("Two");
+  });
+
+  it("is not a valid nested batch operation", () => {
+    // `batch_apply_operations` intentionally accepts only *object* operations.
+    // Document-level commands are dispatched on their own, which keeps nesting
+    // impossible and the atomicity contract easy to reason about.
+    const engine = createEditorEngine(createDocument());
+
+    const result = engine.dispatch({
+      type: "batch_apply_operations",
+      operations: [{ type: "rename_document", name: "Batched" }]
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("invalid_command");
+    expect(engine.getDocument().metadata.name).toBe("Batch apply");
+    expect(engine.getHistoryState().undoCount).toBe(0);
+  });
+
+  it("is rejected on a disposed engine", () => {
+    const engine = createEditorEngine(createDocument());
+    engine.dispose();
+    const result = engine.dispatch({ type: "rename_document", name: "Nope" });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("engine_disposed");
   });
 });

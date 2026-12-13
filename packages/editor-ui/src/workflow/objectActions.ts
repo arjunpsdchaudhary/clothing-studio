@@ -13,6 +13,7 @@ import type {
   ObjectUpdatePatch
 } from "@clothing-studio/canvas-core";
 import { createDesignObjectId } from "../text/createDesignObjectId";
+import { resolveDropPositionMm } from "./placement";
 
 export type WorkflowActionResult =
   | { readonly ok: true }
@@ -547,4 +548,110 @@ export function computeReorderUpdates(
 
 export function createLayerIdFactory(): () => string {
   return createDesignObjectId;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Library insertion                                                          */
+/* -------------------------------------------------------------------------- */
+
+/** Result of inserting a saved library element onto the artboard. */
+export type InsertLibraryObjectResult =
+  | { readonly ok: true; readonly object: DesignObject }
+  | { readonly ok: false; readonly error: CommandError };
+
+/**
+ * Inserts a copy of a saved library object into the active view.
+ *
+ * The saved object is treated as a template: every style, geometry and content
+ * property is preserved verbatim, while the parts that must not be shared with
+ * the library entry are regenerated:
+ *
+ * - a fresh object ID, so later edits never touch the library copy;
+ * - a z-index above all existing artwork, so the insert is immediately visible;
+ * - a position inside the target print area, clamped without resizing.
+ *
+ * Image objects keep their `assetId` and are only inserted when the referenced
+ * asset still exists in the document, because a dangling reference would fail
+ * document validation.
+ *
+ * The object is created through the normal `add_object` command, so insertion
+ * is one undoable step and shares the engine's validation and history.
+ */
+export function insertLibraryObject(
+  engine: EditorEngine,
+  document: DesignDocument,
+  saved: DesignObject,
+  printArea: PrintArea,
+  options: { readonly createId?: (() => string) | undefined } = {}
+): InsertLibraryObjectResult {
+  if (engine.isDisposed()) {
+    return {
+      ok: false,
+      error: {
+        code: "engine_disposed",
+        message: "Cannot insert a library element on a disposed EditorEngine"
+      }
+    };
+  }
+
+  const viewId = engine.getActiveViewId();
+  const createId = options.createId ?? createDesignObjectId;
+
+  // Reject a missing asset reference up front so the failure has a clear
+  // message instead of surfacing as a generic invalid-document error.
+  if (saved.type === "image") {
+    const assetExists = document.assets.some((asset) => asset.id === saved.assetId);
+    if (!assetExists) {
+      return {
+        ok: false,
+        error: {
+          code: "invalid_command",
+          message: `Image "${saved.assetId}" is not available in this design, so the element cannot be inserted.`
+        }
+      };
+    }
+  }
+
+  const positioned: DesignObject = {
+    ...structuredClone(saved),
+    id: createId(),
+    printAreaId: printArea.id,
+    zIndex: getNextZIndex(document, viewId),
+    // A saved element is always inserted unlocked so it can be edited straight
+    // away; lock state is a working-state flag, not part of the artwork.
+    locked: false
+  };
+
+  const placement = resolveDropPositionMm(
+    {
+      xMm: printArea.widthMm / 2,
+      yMm: printArea.heightMm / 2
+    },
+    positioned,
+    printArea
+  );
+
+  const candidate: DesignObject = {
+    ...positioned,
+    xMm: placement.xMm,
+    yMm: placement.yMm
+  };
+
+  const parsed = DesignObjectSchema.safeParse(candidate);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid_command",
+        message: `Saved element "${saved.id}" is not valid for this print area and was not inserted.`
+      }
+    };
+  }
+
+  const inserted = insertDesignObject(engine, parsed.data);
+  if (!inserted.ok) {
+    return { ok: false, error: inserted.error };
+  }
+
+  return { ok: true, object: parsed.data };
 }

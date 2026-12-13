@@ -29,6 +29,8 @@ tooling.
 | `d-text.png` | Text panel, typography presets |
 | `d-uploads.png` | Uploads panel, honest disabled state |
 | `d-library.png` | Library, session-only note |
+| `d-library-filled.png` | A customized ellipse saved to the session library |
+| `d-library-inserted.png` | The saved ellipse reinserted: same fill/stroke/size, new ID, top-most |
 | `d-draw.png` | Draw, planned-feature panel |
 | `d-layers.png` | Layers tab, stacking order + reorder footer |
 | `d-text-selected.png` | Typography inspector for a text object |
@@ -57,3 +59,14 @@ tooling.
    below 380 px, keeping zoom out of the horizontal overflow region.
 5. **Overlapping status pill** — moved out of the artboard label and given an
    explicit z-index above the rulers.
+
+## Corrections after code review
+
+6. **Library insertion replaced the saved object** — `Insert` created a generic
+   rectangle or body-text preset, discarding the user's styling. It now clones
+   the saved object, keeps every property, and only regenerates the ID,
+   z-index and placement.
+7. **`pnpm -r typecheck` and `pnpm -r test` failed on a clean checkout** — both
+   resolved workspace packages through built `dist` output, so CI could not run
+   them before a build. Type resolution now uses `paths` to package sources and
+   Vitest aliases them to source entry points.

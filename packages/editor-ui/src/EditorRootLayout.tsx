@@ -274,13 +274,14 @@ export function EditorRoot({
 
   /* -------------------------------- Panels -------------------------------- */
 
+  /**
+   * Inserts the saved library element itself. Earlier revisions replaced the
+   * saved object with a generic rectangle or body-text preset, which silently
+   * discarded the user's styling; the workflow now clones the real object.
+   */
   const handleInsertFromLibrary = useCallback(
     (object: DesignObject): void => {
-      if (object.type === "shape") {
-        workflow.addShape(0);
-      } else if (object.type === "text") {
-        workflow.addTextPreset("body");
-      }
+      workflow.insertLibraryObject(object);
     },
     [workflow]
   );

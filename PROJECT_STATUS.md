@@ -21,6 +21,13 @@ Two additive engine changes were required by the new UI, both covered by tests:
 - `rename_document` and an optional `name` field on design objects — real,
   undoable renames instead of local-only labels.
 
+The `name` field is an intentional additive change inside schema version 1; the
+compatibility consequences are recorded in `DECISIONS.md` (D-015).
+
+CI now exists (`.github/workflows/verify.yml`) and runs install, typecheck,
+tests and build serially. Typecheck and tests resolve workspace packages from
+source rather than built output, so both pass on a clean checkout.
+
 Rewind to the previous behaviour is a normal undo; no history or schema
 architecture was rewritten. Persistence, uploads, export, freehand drawing and
 templates remain deliberately unimplemented and are surfaced honestly in the UI.
