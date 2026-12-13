@@ -25,6 +25,8 @@ export const ObjectUpdatePatchSchema = z.object({
   visible: z.boolean().optional(),
   locked: z.boolean().optional(),
   zIndex: z.number().int().optional(),
+  /** User-facing layer name; `null` clears it back to the derived label. */
+  name: z.string().trim().min(1).max(80).nullable().optional(),
 
   // Text properties
   content: z.string().max(10000).optional(),
@@ -124,6 +126,37 @@ export const ReorderObjectCommandSchema = z.object({
   "Reorder command must specify zIndex or targetIndex"
 );
 
+/**
+ * Applies a sequence of ordinary document operations as one atomic, undoable
+ * step. Used for group actions (duplicate, delete, reorder several objects)
+ * that a single command cannot express.
+ *
+ * Every nested operation is validated by reusing the single-command rule set,
+ * so locking, cross-reference and schema rules cannot drift. The engine
+ * document is only replaced when the whole sequence succeeds.
+ */
+export const BatchApplyOperationsCommandSchema = z.object({
+  type: z.literal("batch_apply_operations"),
+  operations: z
+    .array(
+      z.discriminatedUnion("type", [
+        AddObjectCommandSchema,
+        UpdateObjectCommandSchema,
+        RemoveObjectCommandSchema,
+        MoveObjectCommandSchema,
+        ResizeObjectCommandSchema,
+        RotateObjectCommandSchema,
+        ReorderObjectCommandSchema
+      ])
+    )
+    .min(1)
+}).strict();
+
+export const RenameDocumentCommandSchema = z.object({
+  type: z.literal("rename_document"),
+  name: z.string().trim().min(1).max(256)
+}).strict();
+
 export const AddAssetCommandSchema = z.object({
   type: z.literal("add_asset"),
   asset: AssetSchema
@@ -155,11 +188,13 @@ export const EditorCommandSchema = z.discriminatedUnion("type", [
   ResizeObjectCommandSchema,
   RotateObjectCommandSchema,
   BatchUpdateObjectsCommandSchema,
+  BatchApplyOperationsCommandSchema,
   ReorderObjectCommandSchema,
   AddAssetCommandSchema,
   RemoveAssetCommandSchema,
   AddViewCommandSchema,
-  RemoveViewCommandSchema
+  RemoveViewCommandSchema,
+  RenameDocumentCommandSchema
 ]);
 
 export type AddObjectCommand = z.input<typeof AddObjectCommandSchema>;
@@ -169,11 +204,13 @@ export type MoveObjectCommand = z.input<typeof MoveObjectCommandSchema>;
 export type ResizeObjectCommand = z.input<typeof ResizeObjectCommandSchema>;
 export type RotateObjectCommand = z.input<typeof RotateObjectCommandSchema>;
 export type BatchUpdateObjectsCommand = z.input<typeof BatchUpdateObjectsCommandSchema>;
+export type BatchApplyOperationsCommand = z.input<typeof BatchApplyOperationsCommandSchema>;
 export type ReorderObjectCommand = z.input<typeof ReorderObjectCommandSchema>;
 export type AddAssetCommand = z.input<typeof AddAssetCommandSchema>;
 export type RemoveAssetCommand = z.input<typeof RemoveAssetCommandSchema>;
 export type AddViewCommand = z.input<typeof AddViewCommandSchema>;
 export type RemoveViewCommand = z.input<typeof RemoveViewCommandSchema>;
+export type RenameDocumentCommand = z.input<typeof RenameDocumentCommandSchema>;
 
 export type EditorCommand = z.input<typeof EditorCommandSchema>;
 export type ParsedEditorCommand = z.infer<typeof EditorCommandSchema>;
@@ -356,6 +393,12 @@ export function applyCommandToDocument(
           }
 
           delete merged.stroke;
+          continue;
+        }
+
+        // `null` clears an optional layer name back to the derived label.
+        if (key === "name" && value === null) {
+          delete merged.name;
           continue;
         }
 
@@ -558,6 +601,32 @@ export function applyCommandToDocument(
       return { ok: true, document: validatedBatch.data };
     }
 
+    case "batch_apply_operations": {
+      // Apply each nested operation to a working copy using the same
+      // single-command rules. Nothing is committed until every operation has
+      // succeeded, so a failure cannot leave a partially applied group action.
+      let workingDocument: DesignDocument = documentResult.data;
+
+      for (const operation of command.operations) {
+        const applied = applyCommandToDocument(workingDocument, operation);
+        if (!applied.ok) {
+          return applied;
+        }
+        workingDocument = applied.document;
+      }
+
+      const validatedBatch = DesignDocumentSchema.safeParse(workingDocument);
+      if (!validatedBatch.success) {
+        return fail(
+          "invalid_document",
+          "Batched operations produced an invalid DesignDocument",
+          toCommandIssues(validatedBatch.error.issues, "invalid_document")
+        );
+      }
+
+      return { ok: true, document: validatedBatch.data };
+    }
+
     case "add_asset": {
       nextDocument.assets.push(clonePlainValue(command.asset));
       break;
@@ -587,6 +656,11 @@ export function applyCommandToDocument(
       }
 
       nextDocument.assets.splice(assetIndex, 1);
+      break;
+    }
+
+    case "rename_document": {
+      nextDocument.metadata.name = command.name;
       break;
     }
 

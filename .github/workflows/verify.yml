@@ -1,0 +1,58 @@
+name: Verify
+
+# The repository had no CI before this workflow: pull requests carried no check
+# runs at all, so every verification claim was unverifiable from GitHub.
+#
+# The steps run strictly serially. `pnpm -r` executes workspace scripts one
+# package at a time, and typecheck -> test -> build must not overlap because
+# later steps read the `dist/` output that earlier steps produce.
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # Reads the pnpm version from the root "packageManager" field so CI and
+      # local development cannot drift.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm -r typecheck
+
+      - name: Test
+        run: pnpm -r test
+
+      - name: Build
+        run: pnpm -r build

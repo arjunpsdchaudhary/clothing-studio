@@ -86,7 +86,8 @@ export function computeFitLayout(
   frame: ViewFrameMm,
   stageSize: StageSizePx,
   paddingPx: number,
-  pxPerMmOverride?: number
+  pxPerMmOverride?: number,
+  originMm: PointMm = { xMm: 0, yMm: 0 }
 ): FitLayout | undefined {
   if (
     !isPositiveFinite(stageSize.widthPx) ||
@@ -105,8 +106,9 @@ export function computeFitLayout(
   return {
     pxPerMm,
     zoom: 1,
-    panX: (stageSize.widthPx - frame.widthMm * pxPerMm) / 2,
-    panY: (stageSize.heightPx - frame.heightMm * pxPerMm) / 2
+    panX: (stageSize.widthPx - frame.widthMm * pxPerMm) / 2 - originMm.xMm * pxPerMm,
+    panY:
+      (stageSize.heightPx - frame.heightMm * pxPerMm) / 2 - originMm.yMm * pxPerMm
   };
 }
 

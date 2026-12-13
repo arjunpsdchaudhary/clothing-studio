@@ -3,9 +3,20 @@ import { IdSchema } from "./common.schema";
 import { AssetSchema } from "./asset.schema";
 import { DesignObjectSchema } from "./object.schema";
 
-export const DESIGN_DOCUMENT_SCHEMA_VERSION = 1 as const;
+/**
+ * Current canonical DesignDocument schema version.
+ *
+ * Version history:
+ * - v1: initial canonical format.
+ * - v2: design objects gained an optional, human-readable `name`. Strict object
+ *   validation means a v1 reader rejects that field, so the addition needed a
+ *   real version bump and a deterministic v1 -> v2 migration rather than a
+ *   silent in-place extension of v1.
+ */
+export const DESIGN_DOCUMENT_SCHEMA_VERSION = 2 as const;
 
 export const SUPPORTED_DESIGN_DOCUMENT_SCHEMA_VERSIONS = [
+  1,
   DESIGN_DOCUMENT_SCHEMA_VERSION
 ] as const;
 

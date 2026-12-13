@@ -9,7 +9,7 @@ import {
   type DesignDocumentMigrationStep
 } from "../src";
 
-function makeValidV1Document(overrides: Record<string, unknown> = {}) {
+function makeValidDocument(overrides: Record<string, unknown> = {}) {
   return {
     schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION,
     id: "design-001",
@@ -67,14 +67,23 @@ function deepFreeze<T>(value: T): T {
 
 describe("schema version constants", () => {
   it("exports the canonical version constant and aligns DesignDocumentSchema", () => {
-    expect(DESIGN_DOCUMENT_SCHEMA_VERSION).toBe(1);
-    expect(SUPPORTED_DESIGN_DOCUMENT_SCHEMA_VERSIONS).toEqual([1]);
-    expect(DESIGN_DOCUMENT_MIGRATIONS).toEqual([]);
+    expect(DESIGN_DOCUMENT_SCHEMA_VERSION).toBe(2);
+    // v1 stays readable because a migration exists for it.
+    expect(SUPPORTED_DESIGN_DOCUMENT_SCHEMA_VERSIONS).toEqual([1, 2]);
+    expect(DESIGN_DOCUMENT_MIGRATIONS.map((step) => [
+      step.fromVersion,
+      step.toVersion
+    ])).toEqual([[1, 2]]);
 
-    const valid = makeValidV1Document();
+    const valid = makeValidDocument();
     expect(DesignDocumentSchema.safeParse(valid).success).toBe(true);
 
-    const unsupported = makeValidV1Document({
+    // The strict document schema only accepts the current version; older
+    // versions are handled by the migrator, not by the schema itself.
+    const legacyV1 = { ...makeValidDocument(), schemaVersion: 1 };
+    expect(DesignDocumentSchema.safeParse(legacyV1).success).toBe(false);
+
+    const unsupported = makeValidDocument({
       schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION + 1
     });
     expect(DesignDocumentSchema.safeParse(unsupported).success).toBe(false);
@@ -83,7 +92,7 @@ describe("schema version constants", () => {
 
 describe("migrateDesignDocument", () => {
   it("accepts a valid current-version document without migrating", () => {
-    const input = makeValidV1Document();
+    const input = makeValidDocument();
     const result = migrateDesignDocument(input);
 
     expect(result.success).toBe(true);
@@ -93,15 +102,15 @@ describe("migrateDesignDocument", () => {
 
     expect(result.status).toBe("current");
     expect(result.migrated).toBe(false);
-    expect(result.fromVersion).toBe(1);
-    expect(result.toVersion).toBe(1);
+    expect(result.fromVersion).toBe(2);
+    expect(result.toVersion).toBe(2);
     expect(DesignDocumentSchema.safeParse(result.document).success).toBe(true);
     expect(result.document.views[0]?.objects[0]?.opacity).toBe(1);
     expect(result.document.views[0]?.objects[0]?.rotationDegrees).toBe(0);
   });
 
   it("rejects documents with missing schemaVersion", () => {
-    const input = makeValidV1Document();
+    const input = makeValidDocument();
     const { schemaVersion: _omitted, ...withoutVersion } = input;
 
     const missingResult = migrateDesignDocument(withoutVersion);
@@ -112,12 +121,12 @@ describe("migrateDesignDocument", () => {
     expect(missingResult.status).toBe("missing_version");
     expect(missingResult.migrated).toBe(false);
     expect(missingResult.fromVersion).toBeUndefined();
-    expect(missingResult.toVersion).toBe(1);
+    expect(missingResult.toVersion).toBe(2);
     expect(missingResult.errors[0]?.code).toBe("missing_version");
     expect(missingResult.errors[0]?.path).toEqual(["schemaVersion"]);
 
     const undefinedVersionResult = migrateDesignDocument(
-      makeValidV1Document({ schemaVersion: undefined })
+      makeValidDocument({ schemaVersion: undefined })
     );
     expect(undefinedVersionResult.success).toBe(false);
     if (!undefinedVersionResult.success) {
@@ -126,9 +135,9 @@ describe("migrateDesignDocument", () => {
   });
 
   it("rejects unsupported future and undocumented legacy versions", () => {
-    for (const version of [2, 99, 0, -1]) {
+    for (const version of [99, 0, -1]) {
       const result = migrateDesignDocument(
-        makeValidV1Document({ schemaVersion: version })
+        makeValidDocument({ schemaVersion: version })
       );
 
       expect(result.success).toBe(false);
@@ -139,7 +148,7 @@ describe("migrateDesignDocument", () => {
       expect(result.status).toBe("unsupported_version");
       expect(result.migrated).toBe(false);
       expect(result.fromVersion).toBe(version);
-      expect(result.toVersion).toBe(1);
+      expect(result.toVersion).toBe(2);
       expect(result.errors[0]?.code).toBe("unsupported_version");
       expect(result.errors[0]?.path).toEqual(["schemaVersion"]);
     }
@@ -159,7 +168,7 @@ describe("migrateDesignDocument", () => {
 
     for (const badVersion of ["1", null, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       const result = migrateDesignDocument(
-        makeValidV1Document({ schemaVersion: badVersion })
+        makeValidDocument({ schemaVersion: badVersion })
       );
 
       expect(result.success).toBe(false);
@@ -172,7 +181,7 @@ describe("migrateDesignDocument", () => {
   });
 
   it("rejects malformed current-version documents with schema diagnostics", () => {
-    const malformedV1 = makeValidV1Document({
+    const malformedDocument = makeValidDocument({
       metadata: {
         name: "Invalid timestamps",
         createdAt: "2026-12-12T10:05:00.000Z",
@@ -181,22 +190,22 @@ describe("migrateDesignDocument", () => {
       extraField: "disallowed"
     });
 
-    const result = migrateDesignDocument(malformedV1);
+    const result = migrateDesignDocument(malformedDocument);
 
     expect(result.success).toBe(false);
     if (result.success) {
-      throw new Error("Expected malformed v1 document to fail");
+      throw new Error("Expected malformed document to fail");
     }
 
     expect(result.status).toBe("invalid_document");
-    expect(result.fromVersion).toBe(1);
-    expect(result.toVersion).toBe(1);
+    expect(result.fromVersion).toBe(2);
+    expect(result.toVersion).toBe(2);
     expect(result.errors.length).toBeGreaterThanOrEqual(2);
     expect(result.errors.every((issue) => issue.code === "invalid_document")).toBe(true);
   });
 
   it("does not mutate frozen input or share references with the returned document", () => {
-    const original = deepFreeze(makeValidV1Document());
+    const original = deepFreeze(makeValidDocument());
     const result = migrateDesignDocument(original);
 
     expect(result.success).toBe(true);
@@ -259,6 +268,14 @@ describe("createDesignDocumentMigrator", () => {
           };
           return next;
         }
+      },
+      {
+        // Mirrors the real v1 -> v2 step: version bump only.
+        fromVersion: 1,
+        toVersion: 2,
+        migrate(doc) {
+          return { ...doc, schemaVersion: 2 };
+        }
       }
     ];
 
@@ -285,7 +302,7 @@ describe("createDesignDocumentMigrator", () => {
     expect(result.status).toBe("migrated");
     expect(result.migrated).toBe(true);
     expect(result.fromVersion).toBe(-1);
-    expect(result.toVersion).toBe(1);
+    expect(result.toVersion).toBe(2);
     expect(result.document.metadata.name).toBe("Migrated Shirt");
     expect(DesignDocumentSchema.safeParse(result.document).success).toBe(true);
     expect(legacyInput.schemaVersion).toBe(-1);
@@ -303,6 +320,13 @@ describe("createDesignDocumentMigrator", () => {
             schemaVersion: 1
           };
         }
+      },
+      {
+        fromVersion: 1,
+        toVersion: 2,
+        migrate(doc) {
+          return { ...doc, schemaVersion: 2 };
+        }
       }
     ]);
 
@@ -318,7 +342,7 @@ describe("createDesignDocumentMigrator", () => {
 
     expect(result.status).toBe("invalid_document");
     expect(result.fromVersion).toBe(0);
-    expect(result.toVersion).toBe(1);
+    expect(result.toVersion).toBe(2);
   });
 
   it("rejects broken chains, mismatched step target versions, and thrown step errors", () => {
@@ -377,9 +401,10 @@ describe("createDesignDocumentMigrator", () => {
       ])
     ).toThrow();
 
+    // Targets beyond the current schema version are rejected.
     expect(() =>
       createDesignDocumentMigrator([
-        { fromVersion: 1, toVersion: 2, migrate: (doc) => doc }
+        { fromVersion: 2, toVersion: 3, migrate: (doc) => doc }
       ])
     ).toThrow();
 

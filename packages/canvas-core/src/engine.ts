@@ -1,6 +1,6 @@
 import {
-  DesignDocumentSchema,
   GarmentTemplateSchema,
+  migrateDesignDocument,
   validateDesignAgainstGarment,
   type DesignDocument,
   type DesignValidationResult,
@@ -143,16 +143,23 @@ export class EditorEngine {
   private disposed = false;
 
   constructor(initialDocument: unknown, options: EditorEngineOptions = {}) {
-    const parsedDoc = DesignDocumentSchema.safeParse(initialDocument);
-    if (!parsedDoc.success) {
+    // Accept any supported schema version and migrate it forward, so a v1
+    // document written before the `name` field existed still loads instead of
+    // being rejected for declaring an older version.
+    const migrated = migrateDesignDocument(initialDocument);
+    if (!migrated.success) {
       throw new EditorEngineError(
         "invalid_document",
         "Cannot initialize EditorEngine with an invalid DesignDocument",
-        zodIssuesToCommandIssues(parsedDoc.error.issues, "invalid_document")
+        migrated.errors.map((issue) => ({
+          code: "invalid_document",
+          message: issue.message,
+          path: [...issue.path]
+        }))
       );
     }
 
-    this.document = parsedDoc.data;
+    this.document = migrated.document;
     this.strictGarmentValidation = options.strictGarmentValidation ?? true;
 
     const historyLimit = options.historyLimit ?? DEFAULT_HISTORY_LIMIT;

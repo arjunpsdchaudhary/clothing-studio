@@ -278,3 +278,56 @@ Reasoning:
   transform system.
 - Claiming screen-reader accessibility from ARIA labels alone would be
   incorrect.
+
+## D-015 — Optional object `name` shipped as DesignDocument schema version 2
+
+Status: ACCEPTED (supersedes the earlier "additive within v1" decision)
+
+Decision:
+
+Add an optional `name` string (trimmed, 1–80 characters) to every design
+object **and** bump `DESIGN_DOCUMENT_SCHEMA_VERSION` from 1 to 2, with an
+explicit, deterministic `1 -> 2` migration step.
+
+Reasoning:
+
+- Object schemas use strict validation so that typos and unrecognised keys fail
+  loudly instead of being silently dropped. Under that rule, adding a property
+  to a version is not backward compatible: a reader pinned to version 1 rejects
+  a document that contains `name`, even though the document declares version 1.
+  Shipping it without a bump would have made the version number meaningless.
+- A real version number makes the failure mode correct and recoverable: an old
+  document is migrated forward on load rather than rejected, and a reader that
+  only understands v1 can detect a v2 document instead of half-reading it.
+- Persistence and a public npm release have not happened yet, so fixing the
+  contract now is still cheap. After publication it would not be.
+
+Migration (`DESIGN_DOCUMENT_MIGRATIONS`):
+
+- The `1 -> 2` step changes exactly one key, `schemaVersion`. Nothing else is
+  read, written, renamed or reordered.
+- `name` is optional, so a v1 object is already a valid v2 object. The step
+  never invents names; absent stays absent.
+- A v1 document that already carried `name` (written by the interim build
+  before this contract existed) keeps its value.
+- The step is a pure function of its input: the input is not mutated, and
+  migrating the same document twice yields identical output.
+
+Guarantees:
+
+- **Existing v1 documents keep loading.** `EditorEngine` runs
+  `migrateDesignDocument` on its initial document, so a v1 payload is migrated
+  to v2 rather than throwing `invalid_document`. Covered by
+  `packages/canvas-core/tests/batchApply.test.ts`.
+- **No field changes meaning.** Rotation, coordinates, references and validity
+  rules are untouched by this bump.
+- **Future versions must ship both**, a bump and a step. A version number
+  without a migration is a breaking read, and the migrator enforces that every
+  step is integer-valued, forward-only, unique per source version, and targets
+  no version beyond the current one.
+
+Test coverage: `packages/design-types/tests/object-name-compat.test.ts`
+(version constants, v1 -> v2 migration determinism, payload preservation,
+interim-name retention, strict-mode rejection of unknown keys),
+`packages/design-types/tests/design-migration.test.ts` (migrator invariants and
+failure modes), and the engine-level versioning tests in `canvas-core`.

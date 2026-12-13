@@ -48,14 +48,39 @@ export interface DesignDocumentMigrationStep {
 }
 
 /**
+ * v1 -> v2: design objects gained an optional `name` property.
+ *
+ * The migration is deliberately minimal and deterministic:
+ *
+ * - It bumps `schemaVersion` to 2 and leaves object payloads untouched. `name`
+ *   is optional, so v1 objects are already valid v2 objects; inventing names
+ *   would change data the user never supplied.
+ * - It never rewrites geometry, IDs or references, so migrating cannot alter
+ *   the meaning of any existing field.
+ * - It does not strip anything. A v1 document that already carried a `name`
+ *   (written by the interim build before this contract existed) keeps it.
+ *
+ * Because the step is a pure function of its input and touches a single key,
+ * migrating the same document twice always produces the same result.
+ */
+const migrateV1ToV2: DesignDocumentMigrationStep = {
+  fromVersion: 1,
+  toVersion: 2,
+  migrate(document) {
+    return { ...document, schemaVersion: 2 };
+  }
+};
+
+/**
  * Documented schema migrations for historical DesignDocument formats.
  *
- * Version 1 is the initial canonical format, so no historical migrations
- * exist yet. Future schema revisions must append explicit version-to-version
- * steps here rather than guessing legacy payloads.
+ * Version 1 is the initial canonical format; version 2 adds optional object
+ * names. Future schema revisions must append explicit version-to-version steps
+ * here rather than guessing legacy payloads, and every step must be a pure,
+ * deterministic function of the document it receives.
  */
 export const DESIGN_DOCUMENT_MIGRATIONS: readonly DesignDocumentMigrationStep[] =
-  [];
+  [migrateV1ToV2];
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {

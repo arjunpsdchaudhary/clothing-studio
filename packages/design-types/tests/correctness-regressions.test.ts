@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import packageJson from "../package.json";
 import {
+  DESIGN_DOCUMENT_SCHEMA_VERSION,
   DesignDocumentSchema,
   GarmentTemplateSchema,
   PrintAreaSchema,
@@ -42,7 +43,7 @@ const validTemplate = {
 
 function makeDocument(overrides: Record<string, unknown> = {}) {
   return {
-    schemaVersion: 1,
+    schemaVersion: DESIGN_DOCUMENT_SCHEMA_VERSION,
     id: "design",
     metadata: {
       name: "Test",
