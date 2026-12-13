@@ -22,7 +22,13 @@ const ObjectBaseSchema = z.object({
   opacity: OpacitySchema.default(1),
   visible: z.boolean().default(true),
   locked: z.boolean().default(false),
-  zIndex: z.number().int().default(0)
+  zIndex: z.number().int().default(0),
+
+  /**
+   * Optional user-facing layer name. Omitted objects fall back to a label
+   * derived from their type and content, so existing documents stay valid.
+   */
+  name: z.string().trim().min(1).max(80).optional()
 });
 
 export const TextObjectSchema = ObjectBaseSchema.extend({

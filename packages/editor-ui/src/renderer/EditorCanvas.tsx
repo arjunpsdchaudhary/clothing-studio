@@ -40,6 +40,7 @@ import { TransformOverlay } from "./TransformOverlay";
 import {
   computeFitLayout,
   computeFitPxPerMm,
+  type ViewFrameMm,
   createCanvasTransform,
   getCanvasScale,
   screenPxToStageMm,
@@ -106,6 +107,52 @@ export interface EditorCanvasProps {
   readonly resolveAssetUrl?: AssetUrlResolver | undefined;
   readonly onCommandError?: ((error: CommandError) => void) | undefined;
   readonly ariaLabel?: string | undefined;
+  /**
+   * Workspace colour painted behind the artboard. Defaults to the editor's
+   * token value; kept as a prop so consumers can adapt it.
+   */
+  readonly workspaceBackground?: string | undefined;
+  /**
+   * Rectangle (in garment millimetres) that "fit to view" frames and centres.
+   * Defaults to the whole garment view so existing consumers keep their
+   * behaviour. The redesigned workspace passes the printable print area, which
+   * is the only thing drawn on screen, so fitting it fills the viewport.
+   */
+  readonly fitFrameMm?: FitFrameMm | undefined;
+  /**
+   * Reports the live canvas layout so surrounding UI (for example drag-and-drop
+   * placement from a side panel) can convert client coordinates into printable
+   * millimetres without duplicating the viewport math.
+   */
+  readonly onLayoutInfo?: ((info: CanvasLayoutInfo) => void) | undefined;
+}
+
+/**
+ * Rectangle that "fit to view" frames, in garment millimetres. `xMm`/`yMm`
+ * locate the rectangle inside the garment frame so the fitted content is truly
+ * centred on screen.
+ */
+export interface FitFrameMm {
+  readonly xMm?: number | undefined;
+  readonly yMm?: number | undefined;
+  readonly widthMm: number;
+  readonly heightMm: number;
+}
+
+/** Live conversion data for placing external drags onto the artboard. */
+export interface CanvasLayoutInfo {
+  readonly pxPerMm: number;
+  readonly zoom: number;
+  readonly panX: number;
+  readonly panY: number;
+  readonly frameMm: { readonly widthMm: number; readonly heightMm: number };
+  readonly printAreas: readonly {
+    readonly id: string;
+    readonly xMm: number;
+    readonly yMm: number;
+    readonly widthMm: number;
+    readonly heightMm: number;
+  }[];
 }
 
 /**
@@ -128,7 +175,10 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
       showSafeZones = true,
       resolveAssetUrl,
       onCommandError,
-      ariaLabel = "Clothing design editor canvas"
+      ariaLabel = "Clothing design editor canvas",
+      workspaceBackground,
+      onLayoutInfo,
+      fitFrameMm
     },
     ref
   ) {
@@ -165,11 +215,21 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
     const stageRef = useRef<Konva.Stage | null>(null);
     const [isPanning, setIsPanning] = useState(false);
     const autoFitRecordRef = useRef<AutoFitRecord | null>(null);
+    const fitFrame: FitFrameMm = fitFrameMm ?? plan.frameMm;
+    const fitWidthMm = fitFrame.widthMm;
+    const fitHeightMm = fitFrame.heightMm;
+    const fitOriginX = fitFrame.xMm ?? 0;
+    const fitOriginY = fitFrame.yMm ?? 0;
+
+    const baseFrameMm = useMemo<ViewFrameMm>(
+      () => ({ widthMm: fitWidthMm, heightMm: fitHeightMm }),
+      [fitHeightMm, fitWidthMm]
+    );
 
     const pxPerMmResolved =
       pxPerMm !== undefined && Number.isFinite(pxPerMm) && pxPerMm > 0
         ? pxPerMm
-        : computeFitPxPerMm(plan.frameMm, size, paddingPx);
+        : computeFitPxPerMm(baseFrameMm, size, paddingPx);
 
     const transform = useMemo(
       () => createCanvasTransform(snapshot.viewport, pxPerMmResolved),
@@ -249,10 +309,11 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
       }
 
       const layout = computeFitLayout(
-        plan.frameMm,
+        { widthMm: fitWidthMm, heightMm: fitHeightMm },
         size,
         paddingPx,
-        pxPerMm
+        pxPerMm,
+        { xMm: fitOriginX, yMm: fitOriginY }
       );
 
       if (!layout) {
@@ -280,8 +341,11 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
       return layout;
     }, [
       engine,
+      fitHeightMm,
+      fitOriginX,
+      fitOriginY,
+      fitWidthMm,
       paddingPx,
-      plan.frameMm,
       plan.viewId,
       pxPerMm,
       size
@@ -371,6 +435,35 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
       });
     }, [engine, size.heightPx, size.widthPx]);
 
+    useEffect(() => {
+      if (!onLayoutInfo) {
+        return;
+      }
+
+      onLayoutInfo({
+        pxPerMm: pxPerMmResolved,
+        zoom: snapshot.viewport.zoom,
+        panX: snapshot.viewport.panX,
+        panY: snapshot.viewport.panY,
+        frameMm: plan.frameMm,
+        printAreas: plan.printAreas.map((area) => ({
+          id: area.printArea.id,
+          xMm: area.printArea.xMm,
+          yMm: area.printArea.yMm,
+          widthMm: area.printArea.widthMm,
+          heightMm: area.printArea.heightMm
+        }))
+      });
+    }, [
+      onLayoutInfo,
+      plan.frameMm,
+      plan.printAreas,
+      pxPerMmResolved,
+      snapshot.viewport.panX,
+      snapshot.viewport.panY,
+      snapshot.viewport.zoom
+    ]);
+
     const clearSelection = useCallback((): void => {
       if (!engine.isDisposed()) {
         engine.clearSelection();
@@ -437,7 +530,6 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
     );
 
     const onePx = screenPxToStageMm(1, scale);
-    const frameRadius = screenPxToStageMm(4, scale);
 
     const displaySelectionBox = interaction.overlayBox ?? selectionBox;
 
@@ -458,7 +550,7 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
           height: "100%",
           minHeight: 0,
           overflow: "hidden",
-          background: "#e2e8f0",
+          background: workspaceBackground ?? "#eef1f5",
           touchAction: "none",
           userSelect: "none",
           cursor: isPanning ? "grabbing" : "default",
@@ -490,22 +582,6 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
                 scaleX={scale}
                 scaleY={scale}
               >
-                <Rect
-                  x={0}
-                  y={0}
-                  width={plan.frameMm.widthMm}
-                  height={plan.frameMm.heightMm}
-                  fill="#ffffff"
-                  stroke="#cbd5e1"
-                  strokeWidth={onePx}
-                  cornerRadius={frameRadius}
-                  shadowColor="#0f172a"
-                  shadowOpacity={0.12}
-                  shadowBlur={screenPxToStageMm(18, scale)}
-                  shadowOffsetY={screenPxToStageMm(4, scale)}
-                  listening={false}
-                />
-
                 {plan.printAreas.map((printAreaPlan) => (
                   <PrintAreaShape
                     key={printAreaPlan.printArea.id}
@@ -514,6 +590,7 @@ export const EditorCanvas = forwardRef<EditorCanvasHandle, EditorCanvasProps>(
                     scalePxPerMm={scale}
                     showBoundary={showPrintAreas}
                     showSafeZone={showSafeZones}
+                    asArtboard
                   />
                 ))}
 

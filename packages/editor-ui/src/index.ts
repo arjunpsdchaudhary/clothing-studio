@@ -1,12 +1,160 @@
 export {
   EditorRoot,
   type EditorRootProps
-} from "./EditorRoot";
+} from "./EditorRootLayout";
 
 export {
-  EditorToolbar,
-  type EditorToolbarProps
-} from "./EditorToolbar";
+  EditorInspector,
+  type EditorInspectorProps,
+  type InspectorTab
+} from "./inspector/EditorInspector";
+
+export {
+  EDITOR_SECTIONS,
+  getSectionDefinition,
+  type EditorSectionDefinition,
+  type EditorSectionId,
+  type EditorSectionStatus
+} from "./panels/sections";
+
+export {
+  DesignPanel,
+  type DesignPanelProps
+} from "./panels/DesignPanel";
+
+export {
+  ElementsPanel,
+  type ElementsPanelProps
+} from "./panels/ElementsPanel";
+
+export {
+  TextPanel,
+  type TextPanelProps
+} from "./panels/TextPanel";
+
+export {
+  UploadsPanel,
+  type UploadsPanelProps
+} from "./panels/UploadsPanel";
+
+export {
+  LibraryPanel,
+  type LibraryPanelProps
+} from "./panels/LibraryPanel";
+
+export {
+  UnavailablePanel,
+  type UnavailablePanelProps,
+  type PlannedFeature
+} from "./panels/UnavailablePanel";
+
+export {
+  useEditorWorkflow,
+  type EditorWorkflow,
+  type EditorWorkflowOptions,
+  type DragPayload,
+  type DropTarget
+} from "./workflow/useEditorWorkflow";
+
+export {
+  computeAlignmentUpdates,
+  duplicateObjects,
+  findObjectsById,
+  getActiveViewObjects,
+  getLayerEntries,
+  getNextZIndex,
+  getReorderTargetIndex,
+  insertDesignObject,
+  removeObjects,
+  resolveTargetPrintArea,
+  updateObjects,
+  type AlignmentMode,
+  type LayerEntry,
+  type WorkflowActionResult
+} from "./workflow/objectActions";
+
+export {
+  createShapeObject,
+  SHAPE_PRESETS,
+  type CreateShapeObjectOptions,
+  type CreateShapeObjectResult,
+  type ShapeKind,
+  type ShapePreset
+} from "./workflow/createShapeObject";
+
+export {
+  createPresetTextObject,
+  FONT_FAMILIES,
+  TEXT_PRESETS,
+  type CreatePresetTextOptions,
+  type CreatePresetTextResult,
+  type TextPreset
+} from "./workflow/textPresets";
+
+export {
+  getPrintableRectMm,
+  resolveDropPositionMm,
+  type PlacementMm
+} from "./workflow/placement";
+
+export {
+  EditorIcon,
+  type EditorIconName,
+  type EditorIconProps
+} from "./ui/icons";
+
+export {
+  EDITOR_COLORS,
+  EDITOR_CONTROL,
+  EDITOR_FONT_STACK,
+  EDITOR_RADIUS,
+  EDITOR_SPACE,
+  EDITOR_TYPE
+} from "./ui/tokens";
+
+export {
+  ensureEditorStyles,
+  useEditorStyles,
+  EDITOR_STYLE_ELEMENT_ID
+} from "./ui/styles";
+
+export {
+  Callout,
+  EditorButton,
+  EditorField,
+  EditorInput,
+  EditorPopover,
+  EditorSelect,
+  EditorSheet,
+  EmptyState,
+  InspectorSection,
+  MenuItem,
+  PanelHeading,
+  SegmentedControl,
+  useTooltip,
+  type CalloutProps,
+  type EditorButtonProps,
+  type EditorButtonVariant,
+  type EmptyStateProps,
+  type InspectorSectionProps,
+  type SegmentedControlProps,
+  type SegmentedOption
+} from "./ui/primitives";
+
+export {
+  EDITOR_BOTTOM_BAR_HEIGHT_PX,
+  EDITOR_BREAKPOINT_DESKTOP_PX,
+  EDITOR_BREAKPOINT_PHONE_PX,
+  EDITOR_INSPECTOR_WIDTH_PX,
+  EDITOR_RAIL_WIDTH_PX,
+  EDITOR_TOPBAR_HEIGHT_PX,
+  resolveLayoutMode,
+  type EditorLayoutMode
+} from "./ui/layout";
+
+export {
+  type CanvasLayoutInfo
+} from "./renderer/EditorCanvas";
 
 export {
   EditorWorkspace,
@@ -14,11 +162,6 @@ export {
   EDITOR_PANEL_WIDTH_PX,
   type EditorWorkspaceProps
 } from "./EditorWorkspace";
-
-export {
-  TextPropertiesPanel,
-  type TextPropertiesPanelProps
-} from "./TextPropertiesPanel";
 
 export {
   createTextObject,

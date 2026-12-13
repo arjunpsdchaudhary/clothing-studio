@@ -6,6 +6,16 @@ export default defineConfig({
   resolve: {
     dedupe: ["react", "react-dom", "react-konva", "konva"]
   },
+  server: {
+    // Allow proxied preview hosts (Arena sandbox previews) while keeping the
+    // dev server bound to 0.0.0.0 for remote access.
+    host: true,
+    allowedHosts: true
+  },
+  preview: {
+    host: true,
+    allowedHosts: true
+  },
   build: {
     outDir: "dist"
   }

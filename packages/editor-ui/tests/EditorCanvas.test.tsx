@@ -119,8 +119,10 @@ describe("EditorCanvas", () => {
     expect(stage?.getAttribute("data-height")).toBe("600");
 
     expect(screen.getByText("Hello")).toBeTruthy();
-    expect(screen.getByText("Front Chest")).toBeTruthy();
-    expect(screen.getByText("Front Pocket")).toBeTruthy();
+    // Print-area labels now include physical dimensions so the artboard states
+    // the real printable size. Match by substring rather than exact text.
+    expect(screen.getByText(/Front Chest/)).toBeTruthy();
+    expect(screen.getByText(/Front Pocket/)).toBeTruthy();
     expect(screen.getByText("Image")).toBeTruthy();
 
     expect(container.querySelector('[data-konva="Ellipse"]')).not.toBeNull();
